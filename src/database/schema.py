@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS transactions (
     subcategory TEXT,                      -- Subcategory (e.g., "Dining out")
     category_id INTEGER,                   -- Splitwise category ID
     subcategory_id INTEGER,                -- Splitwise subcategory ID
+    parent_category TEXT,                  -- Parent of `category` (e.g., "Food and drink" for "Dining out")
     
     -- Source tracking
     source TEXT NOT NULL,                  -- amex, visa, chase, splitwise, manual
@@ -121,6 +122,24 @@ CREATE TABLE IF NOT EXISTS monthly_summaries (
 CREATE INDEX IF NOT EXISTS idx_year_month ON monthly_summaries(year_month);
 CREATE INDEX IF NOT EXISTS idx_written ON monthly_summaries(written_to_sheet);
 """
+
+
+# Columns added after the first release: (name, definition). A database made
+# before one existed gets it from migrate_database().
+_ADDED_COLUMNS = [("parent_category", "TEXT")]
+
+
+def migrate_database(conn):
+    """Add the columns an older database file lacks. Safe to run every time.
+
+    Args:
+        conn: SQLite database connection
+    """
+    existing = {row[1] for row in conn.execute("PRAGMA table_info(transactions)")}
+    for name, definition in _ADDED_COLUMNS:
+        if name not in existing:
+            conn.execute(f"ALTER TABLE transactions ADD COLUMN {name} {definition}")
+    conn.commit()
 
 
 def init_database(conn):

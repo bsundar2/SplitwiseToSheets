@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
 from contextlib import contextmanager
 
-from .schema import init_database
+from .schema import init_database, migrate_database
 from .models import Transaction
 
 # SQL query constants
@@ -40,6 +40,9 @@ class DatabaseManager:
         if is_new:
             print(f"Initializing new database at {self.db_path}")
             init_database(conn)
+        else:
+            # A database from before a column was added (the CI cache keeps one)
+            migrate_database(conn)
 
         conn.close()
 
@@ -206,7 +209,9 @@ class DatabaseManager:
                     updated_at = ?
                 WHERE id IN ({placeholders})
             """
-            cursor.execute(query, [year, datetime.now(timezone.utc).isoformat()] + txn_ids)
+            cursor.execute(
+                query, [year, datetime.now(timezone.utc).isoformat()] + txn_ids
+            )
 
     # ==================== Queries ====================
 
@@ -236,7 +241,6 @@ class DatabaseManager:
         conn.close()
 
         return [Transaction.from_row(dict(row)) for row in rows]
-
 
     def get_unwritten_transactions(
         self, year: Optional[int] = None
@@ -271,12 +275,9 @@ class DatabaseManager:
 
         return [Transaction.from_row(dict(row)) for row in rows]
 
-
     # ==================== Refund Matching ====================
 
-
     # ==================== Import Logging ====================
-
 
     # ==================== Statistics ====================
 
@@ -296,13 +297,11 @@ class DatabaseManager:
         stats["total_transactions"] = cursor.fetchone()[0]
 
         # Transactions by source
-        cursor.execute(
-            """
+        cursor.execute("""
             SELECT source, COUNT(*) as count 
             FROM transactions 
             GROUP BY source
-        """
-        )
+        """)
         stats["by_source"] = {row["source"]: row["count"] for row in cursor.fetchall()}
 
         # Written vs unwritten
@@ -531,7 +530,6 @@ class DatabaseManager:
 
         return dict(row) if row else None
 
-
     def mark_monthly_summary_written(self, year_month: str) -> None:
         """Mark a monthly summary as written to sheets.
 
@@ -548,4 +546,3 @@ class DatabaseManager:
 
         conn.commit()
         conn.close()
-

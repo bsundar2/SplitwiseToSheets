@@ -7,11 +7,13 @@ from src.export.monthly_export_pipeline import (
     main,
 )
 
+
 @patch("src.export.monthly_export_pipeline.sync_from_splitwise")
 def test_run_sync_database(mock_sync):
     mock_sync.return_value = {"updated": 1, "inserted": 2, "marked_deleted": 0}
     assert run_sync_database(2026) is True
     mock_sync.assert_called_once()
+
 
 @patch("src.export.monthly_export_pipeline.export_main")
 def test_run_export_to_sheets(mock_export):
@@ -21,6 +23,7 @@ def test_run_export_to_sheets(mock_export):
 
     assert run_export_to_sheets(2026, append_only=True) is True
     assert "--append-only" in sys.argv
+
 
 @patch("src.export.monthly_export_pipeline.run_sync_database")
 @patch("src.export.monthly_export_pipeline.run_export_to_sheets")

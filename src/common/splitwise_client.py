@@ -37,6 +37,7 @@ from src.constants.splitwise import (
     SPLIT_TYPE_SPLIT,
     SPLITWISE_PAGE_SIZE,
     SplitwiseUserId,
+    parent_category_for,
 )
 
 load_project_env()
@@ -118,7 +119,10 @@ class SplitwiseClient:
             except SplitwiseException as e:
                 if attempt >= _RETRY_MAX_ATTEMPTS - 1:
                     self._consecutive_retry_exhaustions += 1
-                    if self._consecutive_retry_exhaustions >= _CIRCUIT_BREAKER_THRESHOLD:
+                    if (
+                        self._consecutive_retry_exhaustions
+                        >= _CIRCUIT_BREAKER_THRESHOLD
+                    ):
                         LOG.error(
                             "%d consecutive Splitwise API calls have exhausted retries; "
                             "opening circuit breaker so further calls this run fail fast.",
@@ -243,7 +247,10 @@ class SplitwiseClient:
                     # `details` fields) - a duplicate-detection cache built from
                     # incomplete data risks not recognizing an expense that
                     # already exists, and creating a duplicate.
-                    if self._consecutive_retry_exhaustions >= _CIRCUIT_BREAKER_THRESHOLD:
+                    if (
+                        self._consecutive_retry_exhaustions
+                        >= _CIRCUIT_BREAKER_THRESHOLD
+                    ):
                         raise RuntimeError(
                             f"Splitwise API appears to be persistently failing "
                             f"(circuit breaker open after "
@@ -260,7 +267,6 @@ class SplitwiseClient:
 
         LOG.info(f"Retrieved {len(all_expenses)} expenses")
         return all_expenses
-
 
     def get_my_expenses_by_date_range(self, start_date, end_date):
         """Fetch all expenses within a date range with automatic pagination.
@@ -372,6 +378,14 @@ class SplitwiseClient:
                             if expense.getCategory()
                             else None
                         ),
+                        ExportColumns.PARENT_CATEGORY: (
+                            parent_category_for(
+                                expense.getCategory().getId(),
+                                expense.getCategory().getName(),
+                            )
+                            if expense.getCategory()
+                            else None
+                        ),
                         ExportColumns.DESCRIPTION: expense.getDescription(),
                         ExportColumns.DETAILS: expense.getDetails() or "",
                         ExportColumns.SPLIT_TYPE: split_type,
@@ -391,7 +405,6 @@ class SplitwiseClient:
 
         LOG.info(f"Found {len(data)} expenses between {start_date} and {end_date}")
         return pd.DataFrame(data)
-
 
     @cache
     def get_categories(self):

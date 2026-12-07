@@ -17,3 +17,5 @@ class ExportColumns(StrEnum):
     FRIENDS_SPLIT = "Friends Split"
     ID = "Splitwise ID"
     FINGERPRINT = "Transaction Fingerprint"
+    # Appended after the other columns, so columns read by position keep theirs.
+    PARENT_CATEGORY = "Parent Category"

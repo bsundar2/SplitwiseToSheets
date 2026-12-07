@@ -6,30 +6,38 @@ import datetime as dt_module
 from splitwise.exception import SplitwiseException, SplitwiseUnauthorizedException
 from src.common.splitwise_client import SplitwiseClient
 
+
 @pytest.fixture
 def mock_env():
-    with patch.dict("os.environ", {
-        "SPLITWISE_CONSUMER_KEY": "fake_key",
-        "SPLITWISE_CONSUMER_SECRET": "fake_secret",
-        "SPLITWISE_API_KEY": "fake_api"
-    }):
+    with patch.dict(
+        "os.environ",
+        {
+            "SPLITWISE_CONSUMER_KEY": "fake_key",
+            "SPLITWISE_CONSUMER_SECRET": "fake_secret",
+            "SPLITWISE_API_KEY": "fake_api",
+        },
+    ):
         yield
+
 
 @pytest.fixture
 def splitwise_client(mock_env):
     with patch("src.common.splitwise_client.Splitwise"):
         return SplitwiseClient()
 
+
 def test_init_raises_value_error_if_missing_credentials():
     with patch.dict("os.environ", {}, clear=True):
         with pytest.raises(ValueError):
             SplitwiseClient()
+
 
 def test_get_current_user_id(splitwise_client):
     mock_user = MagicMock()
     mock_user.getId.return_value = 12345
     splitwise_client.sObj.getCurrentUser.return_value = mock_user
     assert splitwise_client.get_current_user_id() == 12345
+
 
 def test_fetch_expenses_paginated(splitwise_client):
     mock_exp1 = MagicMock()
@@ -42,6 +50,7 @@ def test_fetch_expenses_paginated(splitwise_client):
     assert res[0] == mock_exp1
     splitwise_client.sObj.getExpenses.assert_called()
 
+
 @patch("src.common.splitwise_client.time.sleep")
 def test_call_with_retry_succeeds_after_transient_error(mock_sleep, splitwise_client):
     """A generic SplitwiseException (rate limit / 5xx) is retried with backoff
@@ -51,6 +60,7 @@ def test_call_with_retry_succeeds_after_transient_error(mock_sleep, splitwise_cl
     assert result == "ok"
     assert fn.call_count == 2
     mock_sleep.assert_called_once_with(2.0)
+
 
 @patch("src.common.splitwise_client.time.sleep")
 def test_call_with_retry_does_not_retry_auth_error(mock_sleep, splitwise_client):
@@ -62,6 +72,7 @@ def test_call_with_retry_does_not_retry_auth_error(mock_sleep, splitwise_client)
     assert fn.call_count == 1
     mock_sleep.assert_not_called()
 
+
 @patch("src.common.splitwise_client.time.sleep")
 def test_call_with_retry_exhausts_and_raises(mock_sleep, splitwise_client):
     """After the max attempts are all transient failures, the last exception
@@ -71,6 +82,7 @@ def test_call_with_retry_exhausts_and_raises(mock_sleep, splitwise_client):
         splitwise_client._call_with_retry(fn)
     assert fn.call_count == 4
     assert mock_sleep.call_count == 3
+
 
 @patch("src.common.splitwise_client.time.sleep")
 def test_call_with_retry_circuit_breaker_trips_after_repeated_exhaustion(
@@ -94,8 +106,11 @@ def test_call_with_retry_circuit_breaker_trips_after_repeated_exhaustion(
     fn.assert_not_called()
     mock_sleep.assert_not_called()
 
+
 @patch("src.common.splitwise_client.time.sleep")
-def test_call_with_retry_resets_circuit_breaker_on_success(mock_sleep, splitwise_client):
+def test_call_with_retry_resets_circuit_breaker_on_success(
+    mock_sleep, splitwise_client
+):
     """A successful call resets the consecutive-exhaustion counter, so an
     isolated run of failures doesn't permanently trip the breaker."""
     for _ in range(2):
@@ -115,7 +130,7 @@ def test_get_my_expenses_pagination_detailed(mock_getenv):
     client = SplitwiseClient()
     mock_sw = MagicMock()
     client.sObj = mock_sw
-    
+
     expense1 = MagicMock()
     expense1.getId.return_value = 1
     expense1.getCost.return_value = "10.0"
@@ -128,7 +143,7 @@ def test_get_my_expenses_pagination_detailed(mock_getenv):
     expense1.getUpdatedAt.return_value = "2026-01-01T00:00:00Z"
     expense1.getCreatedAt.return_value = "2026-01-01T00:00:00Z"
     expense1.getCategory.return_value.getName.return_value = "Food"
-    
+
     user1 = MagicMock()
     user1.getId.return_value = 12345
     user1.getPaidShare.return_value = "10.0"
@@ -136,15 +151,15 @@ def test_get_my_expenses_pagination_detailed(mock_getenv):
     user1.getFirstName.return_value = "Me"
     user1.getLastName.return_value = "Self"
     expense1.getUsers.return_value = [user1]
-    
+
     mock_sw.getExpenses.side_effect = [[expense1], []]
     mock_sw.getCurrentUser.return_value.getId.return_value = 12345
-    
+
     df = client.get_my_expenses_by_date_range(
-        dt_module.date(2026, 1, 1), 
-        dt_module.date(2026, 1, 2)
+        dt_module.date(2026, 1, 1), dt_module.date(2026, 1, 2)
     )
     assert len(df) == 1
+
 
 @patch("os.getenv")
 def test_get_my_expenses_error_handling(mock_getenv):
@@ -153,9 +168,8 @@ def test_get_my_expenses_error_handling(mock_getenv):
     mock_sw = MagicMock()
     client.sObj = mock_sw
     mock_sw.getExpenses.side_effect = Exception("API Error")
-    
+
     with pytest.raises(Exception, match="API Error"):
         client.get_my_expenses_by_date_range(
-            dt_module.date(2026, 1, 1), 
-            dt_module.date(2026, 1, 2)
+            dt_module.date(2026, 1, 1), dt_module.date(2026, 1, 2)
         )

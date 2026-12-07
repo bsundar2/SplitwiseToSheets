@@ -4,3 +4,4 @@ pandas
 pygsheets
 python-dotenv
 splitwise
+anywidget  # clickable category bar (src/analytics/dashboard_widgets.py)

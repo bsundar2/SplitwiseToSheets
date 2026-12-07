@@ -23,6 +23,14 @@ from src.constants.export_columns import ExportColumns
 from src.constants.splitwise import SPLIT_TYPE_SELF, REFUND_KEYWORDS
 
 
+def _text_or_none(value):
+    """A stripped string, or None for a missing/NaN/empty value."""
+    if value is None or value != value:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
 def parse_expense_to_transaction(row: Dict[str, Any]) -> Transaction:
     """Convert Splitwise dataframe row to Transaction object.
 
@@ -52,6 +60,7 @@ def parse_expense_to_transaction(row: Dict[str, Any]) -> Transaction:
 
     # Category
     category_name = row.get(ExportColumns.CATEGORY, "Uncategorized")
+    parent_category = _text_or_none(row.get(ExportColumns.PARENT_CATEGORY))
 
     # Split type
     split_type = row.get(ExportColumns.SPLIT_TYPE, "unknown")
@@ -96,6 +105,7 @@ def parse_expense_to_transaction(row: Dict[str, Any]) -> Transaction:
         raw_amount=total_cost,  # Total expense cost
         source="splitwise",
         category=category_name,
+        parent_category=parent_category,
         is_refund=is_refund,
         is_shared=not is_self,
         split_type=split_type,
@@ -244,9 +254,7 @@ def sync_from_splitwise(
             updates["raw_amount"] = sw_total_cost
 
         # Check date
-        sw_date = normalize_splitwise_date_to_local(
-            str(expense[ExportColumns.DATE])
-        )
+        sw_date = normalize_splitwise_date_to_local(str(expense[ExportColumns.DATE]))
         if sw_date != txn.date:
             changes.append(f"date: {txn.date} → {sw_date}")
             updates["date"] = sw_date
@@ -263,6 +271,14 @@ def sync_from_splitwise(
         if sw_category and sw_category != txn.category:
             changes.append(f"category: '{txn.category}' → '{sw_category}'")
             updates["category"] = sw_category
+
+        # Check parent category (fills it in for rows synced before it was stored)
+        sw_parent = _text_or_none(expense.get(ExportColumns.PARENT_CATEGORY))
+        if sw_parent and sw_parent != txn.parent_category:
+            changes.append(
+                f"parent category: '{txn.parent_category}' → '{sw_parent}'"
+            )
+            updates["parent_category"] = sw_parent
 
         # Check split_type
         sw_split_type = expense.get(ExportColumns.SPLIT_TYPE)
