@@ -244,9 +244,7 @@ def sync_from_splitwise(
             updates["raw_amount"] = sw_total_cost
 
         # Check date
-        sw_date = normalize_splitwise_date_to_local(
-            str(expense[ExportColumns.DATE])
-        )
+        sw_date = normalize_splitwise_date_to_local(str(expense[ExportColumns.DATE]))
         if sw_date != txn.date:
             changes.append(f"date: {txn.date} → {sw_date}")
             updates["date"] = sw_date

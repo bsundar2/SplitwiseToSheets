@@ -22,7 +22,6 @@ from src.constants.export_columns import ExportColumns
 from src.constants.splitwise import SUBCATEGORY_IDS
 from src.common.utils import LOG
 
-
 # Alias the constant for backward compatibility
 COMMON_SUBCATEGORIES = SUBCATEGORY_IDS
 

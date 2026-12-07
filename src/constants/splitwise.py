@@ -13,7 +13,6 @@ from typing import Dict
 # Local application
 from src.common.env import get_env
 
-
 # Splitwise API pagination settings
 SPLITWISE_PAGE_SIZE = 50  # Maximum allowed by Splitwise API
 
