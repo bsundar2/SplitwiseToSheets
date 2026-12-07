@@ -22,6 +22,7 @@ import json
 import os
 import threading
 from datetime import date
+from pathlib import Path
 from typing import Optional
 
 import pandas as pd
@@ -33,6 +34,11 @@ from src.constants.splitwise import SPLIT_TYPE_SELF
 from src.database.db_manager import DELETED_FILTER_CLAUSE, DatabaseManager
 
 UNCATEGORIZED = "Uncategorized"
+# Parent shown for a leaf name that sits under several parents ("Other").
+PARENT_UNKNOWN = "Other (unspecified)"
+CATEGORY_IDS_PATH = (
+    Path(__file__).resolve().parents[2] / "config" / "splitwise_category_ids.json"
+)
 RECENT_SYNC_YEARS_BACK = 2
 CATEGORY_BUDGETS_ENV_VAR = "CATEGORY_BUDGETS"
 EXPENSE_LOG_SPREADSHEET_KEYS_ENV_VAR = "EXPENSE_LOG_SPREADSHEET_KEYS"
@@ -280,6 +286,98 @@ def category_breakdown(df: pd.DataFrame, by: str = "category") -> pd.DataFrame:
         (grouped["total"] / gross_spend * 100) if gross_spend else 0.0
     )
     return grouped[columns].reset_index(drop=True)
+
+
+def parent_category_lookup(path: Optional[Path] = None) -> dict:
+    """Leaf category name -> Splitwise parent category.
+
+    The Expense Log and the DB keep only the leaf Splitwise gives an
+    expense ("Dining out", "Rent"), so the parent ("Food and drink",
+    "Home") comes from config/splitwise_category_ids.json. A leaf name that
+    sits under more than one parent ("Other") can't be placed from its name
+    alone and maps to PARENT_UNKNOWN. A missing config gives {}.
+    """
+    try:
+        with open(path or CATEGORY_IDS_PATH, "r") as f:
+            mapping = json.load(f).get("category_mapping", {})
+    except (OSError, ValueError):
+        return {}
+
+    parents: dict = {}
+    for info in mapping.values():
+        leaf = (info.get("subcategory_name") or "").strip()
+        parent = (info.get("category_name") or "").strip()
+        if not leaf or not parent:
+            continue
+        if parents.get(leaf, parent) != parent:
+            parents[leaf] = PARENT_UNKNOWN
+        else:
+            parents[leaf] = parent
+    return parents
+
+
+def with_parent_category(
+    df: pd.DataFrame, lookup: Optional[dict] = None
+) -> pd.DataFrame:
+    """`df` plus a `parent_category` column. A category the lookup doesn't
+    know (or one that already is a parent name) stands as its own parent."""
+    if df.empty:
+        return df.assign(parent_category=pd.Series(dtype=object))
+    lookup = parent_category_lookup() if lookup is None else lookup
+    return df.assign(
+        parent_category=df["category"].map(lambda name: lookup.get(name, name))
+    )
+
+
+def subcategory_drilldown(
+    df: pd.DataFrame, parent: str, top_n: int = 5
+) -> pd.DataFrame:
+    """One parent category split into its subcategories.
+
+    Args:
+        df: Transactions with a `parent_category` column
+            (see with_parent_category()).
+        parent: The parent category to open.
+        top_n: Transactions kept per subcategory (largest spend first).
+
+    Returns:
+        One row per subcategory, largest total first: [subcategory, total,
+        count, pct_of_parent, top], where `top` is a DataFrame of
+        [date, merchant, amount] and pct_of_parent is the share of the
+        parent's gross spend (positive amounts), as category_breakdown()
+        does for the whole.
+    """
+    columns = ["subcategory", "total", "count", "pct_of_parent", "top"]
+    if df.empty or "parent_category" not in df.columns:
+        return pd.DataFrame(columns=columns)
+    sub = df[df["parent_category"] == parent]
+    if sub.empty:
+        return pd.DataFrame(columns=columns)
+
+    gross = sub[sub["amount"] > 0]["amount"].sum()
+    rows = []
+    for name, group in sub.groupby("category"):
+        top = (
+            group[group["amount"] > 0]
+            .sort_values("amount", ascending=False)[["date", "merchant", "amount"]]
+            .head(top_n)
+            .reset_index(drop=True)
+        )
+        total = group["amount"].sum()
+        rows.append(
+            {
+                "subcategory": name,
+                "total": total,
+                "count": len(group),
+                "pct_of_parent": total / gross * 100 if gross else 0.0,
+                "top": top,
+            }
+        )
+    return (
+        pd.DataFrame(rows, columns=columns)
+        .sort_values("total", ascending=False)
+        .reset_index(drop=True)
+    )
 
 
 def merchant_breakdown(df: pd.DataFrame, top_n: int = 20) -> pd.DataFrame:

@@ -24,6 +24,10 @@ from src.analytics.spending_analytics import (
     recent_years_range,
     shared_vs_personal_breakdown,
     spend_concentration,
+    subcategory_drilldown,
+    with_parent_category,
+    parent_category_lookup,
+    PARENT_UNKNOWN,
     spending_pace_projection,
     sync_recent_years_if_on_render,
     weekly_trend,
@@ -1400,3 +1404,86 @@ def test_combine_with_history_keeps_sheet_rows_and_earlier_history():
 def test_combine_with_history_without_history():
     sheet = expense_log_to_transactions_df(None)
     assert combine_with_history(sheet, pd.DataFrame()) is sheet
+
+
+def test_parent_category_lookup_reads_config_and_flags_ambiguous_names():
+    lookup = parent_category_lookup()
+    assert lookup["Dining out"] == "Food and drink"
+    assert lookup["Rent"] == "Home"
+    # "Other" sits under several parents, so its parent can't be known.
+    assert lookup["Other"] == PARENT_UNKNOWN
+
+
+def test_parent_category_lookup_missing_file_is_empty(tmp_path):
+    assert parent_category_lookup(tmp_path / "nope.json") == {}
+
+
+def test_with_parent_category_unknown_name_is_its_own_parent():
+    df = make_df(
+        [
+            {
+                "date": "2026-01-01",
+                "merchant": "A",
+                "amount": 1.0,
+                "category": "Dining out",
+            },
+            {
+                "date": "2026-01-02",
+                "merchant": "B",
+                "amount": 1.0,
+                "category": "Widgets",
+            },
+        ]
+    )
+    out = with_parent_category(df, {"Dining out": "Food and drink"})
+    assert out["parent_category"].tolist() == ["Food and drink", "Widgets"]
+    assert with_parent_category(df.iloc[0:0])["parent_category"].empty
+
+
+def test_subcategory_drilldown_totals_and_top_transactions():
+    df = make_df(
+        [
+            {
+                "date": "2026-01-01",
+                "merchant": "Bistro",
+                "amount": 40.0,
+                "category": "Dining out",
+            },
+            {
+                "date": "2026-01-02",
+                "merchant": "Cafe",
+                "amount": 10.0,
+                "category": "Dining out",
+            },
+            {
+                "date": "2026-01-03",
+                "merchant": "Cafe",
+                "amount": -5.0,
+                "category": "Dining out",
+            },
+            {
+                "date": "2026-01-04",
+                "merchant": "Market",
+                "amount": 50.0,
+                "category": "Groceries",
+            },
+            {
+                "date": "2026-01-05",
+                "merchant": "Landlord",
+                "amount": 900.0,
+                "category": "Rent",
+            },
+        ]
+    )
+    df = with_parent_category(
+        df, {"Dining out": "Food", "Groceries": "Food", "Rent": "Home"}
+    )
+    out = subcategory_drilldown(df, "Food", top_n=1)
+
+    assert out["subcategory"].tolist() == ["Groceries", "Dining out"]
+    dining = out.set_index("subcategory").loc["Dining out"]
+    assert dining["total"] == 45.0 and dining["count"] == 3
+    # Share of the parent's gross spend (40 + 10 + 50), refund netted in the total.
+    assert dining["pct_of_parent"] == pytest.approx(45.0)
+    assert dining["top"]["merchant"].tolist() == ["Bistro"]
+    assert subcategory_drilldown(df, "Nope").empty

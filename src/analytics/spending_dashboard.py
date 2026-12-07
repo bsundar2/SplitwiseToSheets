@@ -8,11 +8,14 @@ app = marimo.App(width="full")
 def __():
     import marimo as mo
     import pandas as pd
+    from html import escape
 
     try:
         # Normal local/CI usage: repo root is on sys.path.
         from src.analytics.spending_analytics import (
             category_breakdown,
+            subcategory_drilldown,
+            with_parent_category,
             merchant_breakdown,
             monthly_trend,
             weekly_trend,
@@ -37,6 +40,8 @@ def __():
         # importable without the "src." prefix instead.
         from analytics.spending_analytics import (
             category_breakdown,
+            subcategory_drilldown,
+            with_parent_category,
             merchant_breakdown,
             monthly_trend,
             weekly_trend,
@@ -58,7 +63,10 @@ def __():
     return (
         mo,
         pd,
+        escape,
         category_breakdown,
+        subcategory_drilldown,
+        with_parent_category,
         merchant_breakdown,
         monthly_trend,
         weekly_trend,
@@ -434,7 +442,7 @@ def __(all_txns, mo, reload_button):
 
 
 @app.cell
-def __(all_txns, category_select, year_select):
+def __(all_txns, category_select, with_parent_category, year_select):
     # ── Apply filters ────────────────────────────────────────────────────────
     df = all_txns
 
@@ -443,6 +451,10 @@ def __(all_txns, category_select, year_select):
 
     if not df.empty and category_select.value:
         df = df[df["category"].isin(category_select.value)]
+
+    # Splitwise's category on each expense is the leaf ("Dining out"); this
+    # adds its parent ("Food and drink") for the drill-down.
+    df = with_parent_category(df)
 
     return (df,)
 
@@ -660,8 +672,10 @@ def __(df, mo, search_input):
 
 
 @app.cell
-def __(cat_bd, mo):
-    # ── Category breakdown (fixed categorical palette, top 8 + Other) ───────
+def __(category_breakdown, df, escape, mo):
+    # ── Spend by category (parent), with a picker to drill into one ─────────
+    # Splitwise's category on an expense is the leaf ("Dining out"); df's
+    # `parent_category` groups those under "Food and drink", "Home", etc.
     _categorical = [
         "#2a78d6",
         "#eb6834",
@@ -673,33 +687,93 @@ def __(cat_bd, mo):
         "#e34948",
     ]
 
-    _cat_rows = cat_bd.head(8).reset_index(drop=True)
-    _other_total = cat_bd["total"].iloc[8:].sum() if len(cat_bd) > 8 else 0.0
-    _max_total = cat_bd["total"].max() if not cat_bd.empty else 1.0
+    parent_bd = category_breakdown(df, by="parent_category")
+    parent_colors = {
+        _r.parent_category: _categorical[_i % len(_categorical)]
+        for _i, _r in parent_bd.iterrows()
+    }
+    _max_total = parent_bd["total"].max() if not parent_bd.empty else 1.0
 
-    def _cat_bar(label, total, pct, color):
+    def _parent_bar(label, total, pct, color):
         _width = max(total / _max_total * 100, 1.0) if _max_total else 0.0
         return f"""
         <div class="bar-row">
-          <div class="bar-label" title="{label}">{label}</div>
+          <div class="bar-label" title="{escape(label)}">{escape(label)}</div>
           <div class="bar-track"><div class="bar-fill" style="width:{_width:.1f}%;background:{color};"></div></div>
           <div class="bar-value">${total:,.2f} ({pct:.1f}%)</div>
         </div>"""
 
-    _cat_bars = "".join(
-        _cat_bar(_r.category, _r.total, _r.pct_of_total, _categorical[_i])
-        for _i, _r in _cat_rows.iterrows()
+    _bars = "".join(
+        _parent_bar(_r.parent_category, _r.total, _r.pct_of_total, _categorical[_i % 8])
+        for _i, _r in parent_bd.iterrows()
     )
-    if _other_total > 0:
-        _other_pct = (
-            _other_total / cat_bd["total"].sum() * 100 if cat_bd["total"].sum() else 0.0
-        )
-        _cat_bars += _cat_bar("Other", _other_total, _other_pct, "#4a5064")
+
+    parent_select = mo.ui.dropdown(
+        options=["None"] + parent_bd["parent_category"].tolist(),
+        value="None",
+        label="Drill into",
+    )
 
     mo.Html(f"""
     <div class="terminal" style="min-height:auto">
       <div class="t-section">Spend by Category</div>
-      {_cat_bars}
+      {_bars}
+      <div class="t-filter-row">{mo.as_html(parent_select)}</div>
+    </div>
+    """)
+    return parent_bd, parent_colors, parent_select
+
+
+@app.cell
+def __(df, escape, mo, parent_colors, parent_select, subcategory_drilldown):
+    # ── Drill-down: category -> subcategories -> top transactions ───────────
+    if parent_select.value == "None":
+        mo.Html("")
+        mo.stop(True)
+
+    _parent = parent_select.value
+    _subs = subcategory_drilldown(df, _parent, top_n=5)
+    _color = parent_colors.get(_parent, "#4a5064")
+    _max_total = _subs["total"].max() if not _subs.empty else 1.0
+
+    def _sub_block(r):
+        _width = max(r.total / _max_total * 100, 1.0) if _max_total else 0.0
+        _txn_rows = "".join(f"""
+            <tr>
+              <td class="dim">{_t.date.strftime('%Y-%m-%d')}</td>
+              <td class="tk">{escape(str(_t.merchant))}</td>
+              <td>${_t.amount:,.2f}</td>
+            </tr>""" for _t in r.top.itertuples())
+        _table = (
+            f"""
+          <div class="t-table-wrap">
+            <table class="t-table">
+              <thead><tr><th>Date</th><th>Merchant</th><th>Amount</th></tr></thead>
+              <tbody>{_txn_rows}</tbody>
+            </table>
+          </div>"""
+            if _txn_rows
+            else '<div class="t-empty" style="min-height:6vh;">No spend transactions.</div>'
+        )
+        return f"""
+        <div class="bar-row">
+          <div class="bar-label" title="{escape(r.subcategory)}">{escape(r.subcategory)}</div>
+          <div class="bar-track"><div class="bar-fill" style="width:{_width:.1f}%;background:{_color};"></div></div>
+          <div class="bar-value">${r.total:,.2f} ({r.pct_of_parent:.1f}%)</div>
+        </div>
+        <details class="t-collapsible">
+          <summary>
+            <span class="t-collapsible-hint">Top {len(r.top)} of {int(r.count)} transactions</span>
+          </summary>
+          {_table}
+        </details>"""
+
+    _blocks = "".join(_sub_block(_r) for _r in _subs.itertuples())
+
+    mo.Html(f"""
+    <div class="terminal" style="min-height:auto">
+      <div class="t-section">{escape(_parent)} — by Subcategory</div>
+      {_blocks}
     </div>
     """)
     return
