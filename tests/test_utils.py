@@ -1,4 +1,5 @@
 """Additional utils tests to boost coverage for uncovered functions/branches."""
+
 import pytest
 from datetime import date
 import dateparser
@@ -13,6 +14,7 @@ from src.common.utils import (
     generate_fingerprint,
 )
 
+
 # === parse_date_string ===
 def test_parse_date_string():
     assert parse_date_string("2026-04-01") == date(2026, 4, 1)
@@ -23,6 +25,7 @@ def test_parse_date_string():
 # === load_state / save_state_atomic ===
 def test_load_state_missing():
     assert load_state("/nonexistent/path.json") == {}
+
 
 def test_save_and_load_state(tmp_path):
     path = str(tmp_path / "state.json")
@@ -49,11 +52,13 @@ def test_parse_date_invalid():
     with pytest.raises(ValueError):
         parse_date("not_a_date_zzz_xyz")
 
+
 # === parse_float_safe ===
 def test_parse_float_safe():
     assert parse_float_safe("10.5") == 10.5
     assert parse_float_safe(None) == 0.0
     assert parse_float_safe("abc") == 0.0
+
 
 # === generate_fingerprint ===
 def test_generate_fingerprint():
@@ -61,13 +66,13 @@ def test_generate_fingerprint():
     assert isinstance(fp, str)
     assert len(fp) == 64
 
+
 def test_generate_fingerprint_bad_amount():
     fp = generate_fingerprint("2026-04-01", "bad", "Test")
     assert isinstance(fp, str)
+
 
 def test_generate_fingerprint_errors():
     # Trigger exception path
     fp = generate_fingerprint(None, None, None)
     assert isinstance(fp, str)
-
-

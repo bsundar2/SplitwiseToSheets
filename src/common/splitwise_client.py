@@ -37,6 +37,7 @@ from src.constants.splitwise import (
     SPLIT_TYPE_SPLIT,
     SPLITWISE_PAGE_SIZE,
     SplitwiseUserId,
+    parent_category_for,
 )
 
 load_project_env()
@@ -374,6 +375,14 @@ class SplitwiseClient:
                         ExportColumns.AMOUNT: expense.getCost(),
                         ExportColumns.CATEGORY: (
                             expense.getCategory().getName()
+                            if expense.getCategory()
+                            else None
+                        ),
+                        ExportColumns.PARENT_CATEGORY: (
+                            parent_category_for(
+                                expense.getCategory().getId(),
+                                expense.getCategory().getName(),
+                            )
                             if expense.getCategory()
                             else None
                         ),

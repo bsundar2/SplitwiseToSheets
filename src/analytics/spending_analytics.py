@@ -168,6 +168,7 @@ def expense_log_to_transactions_df(log: Optional[pd.DataFrame]) -> pd.DataFrame:
         "amount",
         "is_shared",
         "splitwise_id",
+        "parent_category",
     ]
     if log is None or log.empty:
         return pd.DataFrame(columns=columns)
@@ -185,6 +186,8 @@ def expense_log_to_transactions_df(log: Optional[pd.DataFrame]) -> pd.DataFrame:
             "amount": log[ExportColumns.MY_OWED].map(_sheet_number),
             "is_shared": text(ExportColumns.SPLIT_TYPE).str.lower() != SPLIT_TYPE_SELF,
             "splitwise_id": text(ExportColumns.ID),
+            # Blank on a sheet exported before the column existed
+            "parent_category": text(ExportColumns.PARENT_CATEGORY),
         }
     )
     df["description"] = df["merchant"]
@@ -319,14 +322,22 @@ def parent_category_lookup(path: Optional[Path] = None) -> dict:
 def with_parent_category(
     df: pd.DataFrame, lookup: Optional[dict] = None
 ) -> pd.DataFrame:
-    """`df` plus a `parent_category` column. A category the lookup doesn't
-    know (or one that already is a parent name) stands as its own parent."""
+    """`df` with a filled `parent_category` column.
+
+    The parent stored on sync (the Expense Log's Parent Category column, the
+    DB's parent_category) is used where there is one. Rows without it (older
+    rows, or a category the config didn't know) get the lookup by name; a
+    category that isn't in the lookup either stands as its own parent."""
     if df.empty:
         return df.assign(parent_category=pd.Series(dtype=object))
     lookup = parent_category_lookup() if lookup is None else lookup
-    return df.assign(
-        parent_category=df["category"].map(lambda name: lookup.get(name, name))
+    stored = (
+        df["parent_category"].fillna("").astype(str).str.strip()
+        if "parent_category" in df.columns
+        else pd.Series("", index=df.index)
     )
+    by_name = df["category"].map(lambda name: lookup.get(name, name))
+    return df.assign(parent_category=stored.where(stored != "", by_name))
 
 
 def subcategory_drilldown(

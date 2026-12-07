@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
 from contextlib import contextmanager
 
-from .schema import init_database
+from .schema import init_database, migrate_database
 from .models import Transaction
 
 # SQL query constants
@@ -40,6 +40,9 @@ class DatabaseManager:
         if is_new:
             print(f"Initializing new database at {self.db_path}")
             init_database(conn)
+        else:
+            # A database from before a column was added (the CI cache keeps one)
+            migrate_database(conn)
 
         conn.close()
 

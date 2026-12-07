@@ -317,6 +317,7 @@ def fetch_from_database(
             ExportColumns.DATE: txn.date,
             ExportColumns.AMOUNT: amount,
             ExportColumns.CATEGORY: txn.category or "Uncategorized",
+            ExportColumns.PARENT_CATEGORY: txn.parent_category or "",
             ExportColumns.DESCRIPTION: txn.description or txn.merchant,
             ExportColumns.DETAILS: details,
             ExportColumns.SPLIT_TYPE: split_type,
@@ -465,6 +466,11 @@ def fetch_and_write(
         df = df.copy()
         for col in df.columns:
             df[col] = df[col].astype(str)
+        # A category with no known parent is blank, not the text "None"
+        if ExportColumns.PARENT_CATEGORY in df.columns:
+            df[ExportColumns.PARENT_CATEGORY] = (
+                df[ExportColumns.PARENT_CATEGORY].replace({"None": "", "nan": ""})
+            )
 
         # Generate fingerprints using the utility function
         df[ExportColumns.FINGERPRINT] = df.apply(
@@ -571,6 +577,18 @@ def fetch_and_write(
     # Drop FRIENDS_SPLIT column if it exists, as it's not part of the standard export columns
     if ExportColumns.FRIENDS_SPLIT in new_df.columns:
         new_df = new_df.drop(columns=[ExportColumns.FRIENDS_SPLIT])
+
+    # Parent Category goes last so columns read by position keep theirs. It is
+    # only written on a full refresh: appending under a sheet whose header
+    # lacks it would put values in a column with no title.
+    if ExportColumns.PARENT_CATEGORY in new_df.columns:
+        if append:
+            new_df = new_df.drop(columns=[ExportColumns.PARENT_CATEGORY])
+        else:
+            new_df = new_df[
+                [c for c in new_df.columns if c != ExportColumns.PARENT_CATEGORY]
+                + [ExportColumns.PARENT_CATEGORY]
+            ]
 
     # Write to sheets
     if sheet_key:

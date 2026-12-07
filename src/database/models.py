@@ -31,6 +31,7 @@ class Transaction:
     subcategory: Optional[str] = None
     category_id: Optional[int] = None
     subcategory_id: Optional[int] = None
+    parent_category: Optional[str] = None  # e.g. "Food and drink" for "Dining out"
 
     # Source tracking
     source_file: Optional[str] = None

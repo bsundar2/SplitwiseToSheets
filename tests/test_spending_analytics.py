@@ -1487,3 +1487,53 @@ def test_subcategory_drilldown_totals_and_top_transactions():
     assert dining["pct_of_parent"] == pytest.approx(45.0)
     assert dining["top"]["merchant"].tolist() == ["Bistro"]
     assert subcategory_drilldown(df, "Nope").empty
+
+
+def test_with_parent_category_prefers_the_stored_parent():
+    df = make_df(
+        [
+            # "Other" is ambiguous by name, but the stored parent settles it
+            {
+                "date": "2026-01-01",
+                "merchant": "A",
+                "amount": 1.0,
+                "category": "Other",
+                "parent_category": "Home",
+            },
+            {
+                "date": "2026-01-02",
+                "merchant": "B",
+                "amount": 1.0,
+                "category": "Other",
+                "parent_category": "",
+            },
+            {
+                "date": "2026-01-03",
+                "merchant": "C",
+                "amount": 1.0,
+                "category": "Dining out",
+                "parent_category": None,
+            },
+        ]
+    )
+    out = with_parent_category(
+        df, {"Other": PARENT_UNKNOWN, "Dining out": "Food and drink"}
+    )
+    assert out["parent_category"].tolist() == ["Home", PARENT_UNKNOWN, "Food and drink"]
+
+
+def test_expense_log_keeps_the_parent_category_column():
+    log = pd.DataFrame(
+        {
+            "Date": ["2026-01-01"],
+            "Category": ["Other"],
+            "Description": ["x"],
+            "Split Type": ["self"],
+            "My Owed": [5],
+            "Splitwise ID": ["1"],
+            "Parent Category": ["Home"],
+        }
+    )
+    assert expense_log_to_transactions_df(log)["parent_category"].tolist() == ["Home"]
+    del log["Parent Category"]
+    assert expense_log_to_transactions_df(log)["parent_category"].tolist() == [""]

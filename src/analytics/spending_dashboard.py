@@ -33,6 +33,7 @@ def __():
             load_category_budgets,
             budget_vs_actual,
         )
+        from src.analytics.dashboard_widgets import ShareBar
     except ModuleNotFoundError:
         # marimo's html-wasm export bundles each notebook-local import as its
         # own top-level wheel rooted at src/'s *contents*, not "src" itself
@@ -59,11 +60,13 @@ def __():
             load_category_budgets,
             budget_vs_actual,
         )
+        from analytics.dashboard_widgets import ShareBar
 
     return (
         mo,
         pd,
         escape,
+        ShareBar,
         category_breakdown,
         subcategory_drilldown,
         with_parent_category,
@@ -283,6 +286,8 @@ def __(mo):
       .t-collapsible summary .neg { color: #ff4d6a; }
       .t-collapsible summary .amb { color: #f5a623; }
 
+      .t-chart { padding: 0.5rem 1.8rem 1.2rem; }
+      .t-note { font-size: 0.8rem; letter-spacing: 0.04em; padding: 0.8rem 1.8rem; color: #8a93a6; }
       .bar-row { display: flex; align-items: center; gap: 0.9rem; padding: 0.55rem 1.8rem; }
       .bar-label {
         font-family: 'IBM Plex Mono', monospace; font-size: 0.85rem; color: #c8d0e0;
@@ -672,11 +677,11 @@ def __(df, mo, search_input):
 
 
 @app.cell
-def __(category_breakdown, df, escape, mo):
-    # ── Spend by category (parent), with a picker to drill into one ─────────
-    # Splitwise's category on an expense is the leaf ("Dining out"); df's
+def __(ShareBar, category_breakdown, df, escape, mo):
+    # ── Spend by category (parent): click a segment or chip to drill in ─────
+    # Splitwise puts an expense in a leaf ("Dining out"); df's
     # `parent_category` groups those under "Food and drink", "Home", etc.
-    _categorical = [
+    palette = [
         "#2a78d6",
         "#eb6834",
         "#1baf7a",
@@ -689,56 +694,105 @@ def __(category_breakdown, df, escape, mo):
 
     parent_bd = category_breakdown(df, by="parent_category")
     parent_colors = {
-        _r.parent_category: _categorical[_i % len(_categorical)]
+        _r.parent_category: palette[_i % len(palette)]
         for _i, _r in parent_bd.iterrows()
     }
-    _max_total = parent_bd["total"].max() if not parent_bd.empty else 1.0
-
-    def _parent_bar(label, total, pct, color):
-        _width = max(total / _max_total * 100, 1.0) if _max_total else 0.0
-        return f"""
-        <div class="bar-row">
-          <div class="bar-label" title="{escape(label)}">{escape(label)}</div>
-          <div class="bar-track"><div class="bar-fill" style="width:{_width:.1f}%;background:{color};"></div></div>
-          <div class="bar-value">${total:,.2f} ({pct:.1f}%)</div>
-        </div>"""
-
-    _bars = "".join(
-        _parent_bar(_r.parent_category, _r.total, _r.pct_of_total, _categorical[_i % 8])
-        for _i, _r in parent_bd.iterrows()
+    # A bar can only show positive shares; a parent whose refunds outweigh
+    # its spending is a chip only.
+    _shown = parent_bd[parent_bd["total"] > 0]
+    _chips = [
+        [_r.parent_category, f"{_r.parent_category} -${abs(_r.total):,.0f}"]
+        for _r in parent_bd[parent_bd["total"] <= 0].itertuples()
+    ]
+    parent_bar = mo.ui.anywidget(
+        ShareBar(
+            names=_shown["parent_category"].tolist(),
+            values=[float(_v) for _v in _shown["total"]],
+            colors=[parent_colors[_n] for _n in _shown["parent_category"]],
+            chips=_chips,
+            allow_none=True,
+        )
     )
 
-    parent_select = mo.ui.dropdown(
-        options=["None"] + parent_bd["parent_category"].tolist(),
-        value="None",
-        label="Drill into",
-    )
+    _rows = "".join(f"""
+        <tr>
+          <td class="tk">{escape(_r.parent_category)}</td>
+          <td>${_r.total:,.2f}</td>
+          <td class="dim">{_r.pct_of_total:.1f}%</td>
+          <td class="dim">{int(_r.count)}</td>
+        </tr>""" for _r in parent_bd.itertuples())
 
     mo.Html(f"""
     <div class="terminal" style="min-height:auto">
       <div class="t-section">Spend by Category</div>
-      {_bars}
-      <div class="t-filter-row">{mo.as_html(parent_select)}</div>
+      <div class="t-chart">{mo.as_html(parent_bar)}</div>
+      <div class="t-note">Click a category, in the bar or its chip, to see its subcategories and their biggest transactions. Click it again to close.</div>
+      <details class="t-collapsible">
+        <summary><span class="t-collapsible-hint">{len(parent_bd)} categories</span></summary>
+        <div class="t-table-wrap">
+          <table class="t-table">
+            <thead><tr><th>Category</th><th>Total</th><th>% of spend</th><th>Count</th></tr></thead>
+            <tbody>{_rows}</tbody>
+          </table>
+        </div>
+      </details>
     </div>
     """)
-    return parent_bd, parent_colors, parent_select
+    return palette, parent_bar, parent_bd, parent_colors
 
 
 @app.cell
-def __(df, escape, mo, parent_colors, parent_select, subcategory_drilldown):
-    # ── Drill-down: category -> subcategories -> top transactions ───────────
-    if parent_select.value == "None":
+def __(
+    ShareBar,
+    df,
+    escape,
+    mo,
+    palette,
+    parent_bar,
+    parent_colors,
+    subcategory_drilldown,
+):
+    # ── The open category: its subcategories, as a bar to click too ─────────
+    selected_parent = parent_bar.value["selected"]
+    if not selected_parent:
         mo.Html("")
         mo.stop(True)
 
-    _parent = parent_select.value
-    _subs = subcategory_drilldown(df, _parent, top_n=5)
-    _color = parent_colors.get(_parent, "#4a5064")
-    _max_total = _subs["total"].max() if not _subs.empty else 1.0
+    subs = subcategory_drilldown(df, selected_parent, top_n=10)
+    _shown = subs[subs["total"] > 0]
+    _chips = [
+        [_r.subcategory, f"{_r.subcategory} -${abs(_r.total):,.0f}"]
+        for _r in subs[subs["total"] <= 0].itertuples()
+    ]
+    sub_bar = mo.ui.anywidget(
+        ShareBar(
+            names=_shown["subcategory"].tolist(),
+            values=[float(_v) for _v in _shown["total"]],
+            colors=[palette[_i % len(palette)] for _i in range(len(_shown))],
+            chips=_chips,
+            allow_none=True,
+        )
+    )
+    _total = subs["total"].sum()
+
+    mo.Html(f"""
+    <div class="terminal" style="min-height:auto">
+      <div class="t-section" style="border-left-color:{parent_colors.get(selected_parent, '#4a5064')}">{escape(selected_parent)} · ${_total:,.2f} · by Subcategory</div>
+      <div class="t-chart">{mo.as_html(sub_bar)}</div>
+      <div class="t-note">Click a subcategory to see only its biggest transactions; click it again to see them all.</div>
+    </div>
+    """)
+    return selected_parent, sub_bar, subs
+
+
+@app.cell
+def __(escape, mo, selected_parent, sub_bar, subs):
+    # ── Top transactions in the open subcategory (or in each) ──────────────
+    _picked = sub_bar.value["selected"]
+    _blocks_for = subs[subs["subcategory"] == _picked] if _picked else subs
 
     def _sub_block(r):
-        _width = max(r.total / _max_total * 100, 1.0) if _max_total else 0.0
-        _txn_rows = "".join(f"""
+        _rows = "".join(f"""
             <tr>
               <td class="dim">{_t.date.strftime('%Y-%m-%d')}</td>
               <td class="tk">{escape(str(_t.merchant))}</td>
@@ -749,31 +803,26 @@ def __(df, escape, mo, parent_colors, parent_select, subcategory_drilldown):
           <div class="t-table-wrap">
             <table class="t-table">
               <thead><tr><th>Date</th><th>Merchant</th><th>Amount</th></tr></thead>
-              <tbody>{_txn_rows}</tbody>
+              <tbody>{_rows}</tbody>
             </table>
           </div>"""
-            if _txn_rows
+            if _rows
             else '<div class="t-empty" style="min-height:6vh;">No spend transactions.</div>'
         )
+        # One chosen subcategory is shown open; all of them are folds
         return f"""
-        <div class="bar-row">
-          <div class="bar-label" title="{escape(r.subcategory)}">{escape(r.subcategory)}</div>
-          <div class="bar-track"><div class="bar-fill" style="width:{_width:.1f}%;background:{_color};"></div></div>
-          <div class="bar-value">${r.total:,.2f} ({r.pct_of_parent:.1f}%)</div>
-        </div>
-        <details class="t-collapsible">
+        <details class="t-collapsible"{' open' if _picked else ''}>
           <summary>
-            <span class="t-collapsible-hint">Top {len(r.top)} of {int(r.count)} transactions</span>
+            <span class="t-collapsible-hint">{escape(r.subcategory)} · top {len(r.top)} of {int(r.count)} transactions</span>
+            <span>${r.total:,.2f} ({r.pct_of_parent:.1f}%)</span>
           </summary>
           {_table}
         </details>"""
 
-    _blocks = "".join(_sub_block(_r) for _r in _subs.itertuples())
-
     mo.Html(f"""
     <div class="terminal" style="min-height:auto">
-      <div class="t-section">{escape(_parent)} — by Subcategory</div>
-      {_blocks}
+      <div class="t-section">{escape(selected_parent)}{' · ' + escape(_picked) if _picked else ''} — Top Transactions</div>
+      {''.join(_sub_block(_r) for _r in _blocks_for.itertuples())}
     </div>
     """)
     return
