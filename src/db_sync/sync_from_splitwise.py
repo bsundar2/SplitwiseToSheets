@@ -275,9 +275,7 @@ def sync_from_splitwise(
         # Check parent category (fills it in for rows synced before it was stored)
         sw_parent = _text_or_none(expense.get(ExportColumns.PARENT_CATEGORY))
         if sw_parent and sw_parent != txn.parent_category:
-            changes.append(
-                f"parent category: '{txn.parent_category}' → '{sw_parent}'"
-            )
+            changes.append(f"parent category: '{txn.parent_category}' → '{sw_parent}'")
             updates["parent_category"] = sw_parent
 
         # Check split_type

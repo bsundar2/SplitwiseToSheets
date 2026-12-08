@@ -80,8 +80,11 @@ def print_summary(results: dict) -> int:
             continue
         LOG.info(
             "  %d: inserted=%d updated=%d deleted=%d errors=%d",
-            year, stats["inserted"], stats["updated"],
-            stats["marked_deleted"], stats["errors"],
+            year,
+            stats["inserted"],
+            stats["updated"],
+            stats["marked_deleted"],
+            stats["errors"],
         )
         total_inserted += stats["inserted"]
         total_errors += stats["errors"]
@@ -115,11 +118,14 @@ Examples:
     parser.add_argument("--start-year", type=int, required=True)
     parser.add_argument("--end-year", type=int, required=True)
     parser.add_argument(
-        "--delay-seconds", type=float, default=10.0,
+        "--delay-seconds",
+        type=float,
+        default=10.0,
         help="Pause between years to avoid bursting the Splitwise API (default: 10)",
     )
     parser.add_argument(
-        "--dry-run", action="store_true",
+        "--dry-run",
+        action="store_true",
         help="Preview changes without writing to the database",
     )
     args = parser.parse_args()
@@ -128,7 +134,9 @@ Examples:
         parser.error("--start-year must be <= --end-year")
 
     results = run_backfill(
-        args.start_year, args.end_year, dry_run=args.dry_run,
+        args.start_year,
+        args.end_year,
+        dry_run=args.dry_run,
         delay_seconds=args.delay_seconds,
     )
     return print_summary(results)
