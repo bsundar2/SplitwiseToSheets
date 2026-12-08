@@ -36,6 +36,7 @@ config/
 ## Workflows (`.github/workflows/`)
 
 - `splitwise-sync.yml`: three times a day, runs `monthly_export_pipeline.py` for the current year. The SQLite database is kept between runs in the Actions cache, encrypted with the `DB_CACHE_KEY` secret by `scripts/ci/db_cache.sh`. Only ever cache the `.enc` file: the repo is public, and fork pull requests can restore caches but never get secrets.
+- **Past years:** `splitwise-sync.yml` with a `year` other than the current one writes to the sheet in the `SPREADSHEET_KEY_PREVIOUS` secret (e.g. `Budget - 2025`) and stops if it isn't set, so it can never overwrite the live sheet. Run it as a dry run first.
 - `backfill-history.yml`: re-syncs historical years into that cached database. Run it manually.
 - `print_category_budgets.yml`: prints a `CATEGORY_BUDGETS` template from the category names in your data.
 - `python-tests.yml`: runs `pytest` on pushes and PRs.

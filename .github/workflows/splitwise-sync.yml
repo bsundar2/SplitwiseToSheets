@@ -102,11 +102,24 @@ jobs:
           SPLITWISE_API_KEY: ${{ secrets.SPLITWISE_API_KEY }}
           SPLITWISE_SELF_ID: ${{ secrets.SPLITWISE_SELF_ID }}
           SPLITWISE_PARTNER_ID: ${{ secrets.SPLITWISE_PARTNER_ID }}
-          SPREADSHEET_KEY: ${{ secrets.SPREADSHEET_KEY }}
+          SPREADSHEET_KEY_CURRENT: ${{ secrets.SPREADSHEET_KEY }}
+          SPREADSHEET_KEY_PREVIOUS: ${{ secrets.SPREADSHEET_KEY_PREVIOUS }}
           SYNC_YEAR: ${{ steps.config.outputs.year }}
           DRY_RUN: ${{ steps.config.outputs.dry_run }}
         run: |
           set -euo pipefail
+          # The live sheet is only ever written for the current year. A
+          # past year goes to its own sheet (SPREADSHEET_KEY_PREVIOUS), and
+          # the run stops if that isn't set, so a backfill can't overwrite
+          # the current year's Expense Log.
+          if [ "$SYNC_YEAR" = "$(date +%Y)" ]; then
+            export SPREADSHEET_KEY="$SPREADSHEET_KEY_CURRENT"
+          elif [ -n "${SPREADSHEET_KEY_PREVIOUS:-}" ]; then
+            export SPREADSHEET_KEY="$SPREADSHEET_KEY_PREVIOUS"
+          else
+            echo "::error::Year $SYNC_YEAR is not the current year and SPREADSHEET_KEY_PREVIOUS is not set; refusing to write to the live sheet."
+            exit 1
+          fi
           # No --worksheet override needed - the script's own default
           # ("Expense Log") already matches the sheet tab the Monthly
           # Expenses formulas reference.
