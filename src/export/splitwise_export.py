@@ -468,9 +468,9 @@ def fetch_and_write(
             df[col] = df[col].astype(str)
         # A category with no known parent is blank, not the text "None"
         if ExportColumns.PARENT_CATEGORY in df.columns:
-            df[ExportColumns.PARENT_CATEGORY] = (
-                df[ExportColumns.PARENT_CATEGORY].replace({"None": "", "nan": ""})
-            )
+            df[ExportColumns.PARENT_CATEGORY] = df[
+                ExportColumns.PARENT_CATEGORY
+            ].replace({"None": "", "nan": ""})
 
         # Generate fingerprints using the utility function
         df[ExportColumns.FINGERPRINT] = df.apply(
